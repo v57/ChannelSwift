@@ -1,5 +1,7 @@
 # ChannelSwift
 
+The Swift client of Channel: requests, streams and subscriptions over WebSocket or QUIC, with async/await.
+
 ## Purpose
 
 ChannelSwift is the Swift port of [Channel](https://github.com/v57/channel), a small JSON protocol for requests,
@@ -18,6 +20,17 @@ The TypeScript library is the protocol's source of truth; the wire format is des
 [quic.md](https://github.com/v57/channel/blob/main/docs/quic.md)), and
 [ports.md](https://github.com/v57/channel/blob/main/docs/ports.md) compares this port with the others. The
 [README](../README.md) has more examples for connection options, request options, errors and subscriptions.
+
+## Platforms
+
+<!-- platforms: macos ios linux -->
+
+| Platform | Status |
+| --- | --- |
+| macOS 10.15+, iOS 13+ (iPadOS), tvOS 13+, watchOS 6+, visionOS 1+, Mac Catalyst 13+ | Supported (`Package.swift` platforms). WebSocket on `URLSession`. QUIC needs macOS 12, iOS 15, tvOS 15 or watchOS 8 (Network.framework); reconnect on network changes uses `Network`'s path monitor. |
+| Linux | Supported. `ws://` and `wss://` run on the package's own RFC 6455 client over a socket, since `URLSession`'s WebSocket task needs a libcurl built with WebSockets (Ubuntu 24.04's isn't). `wss://` uses OpenSSL (`libssl-dev`): the system's roots or `SSL_CERT_FILE`, host name checks, SNI, TLS 1.2+. No QUIC: a `quic://` address doesn't connect. |
+| Windows | Not tested. There is no socket client for it, so WebSocket goes through swift-corelibs-foundation's `URLSession`, which needs a libcurl with WebSockets. No QUIC. |
+| Android | Not tested. Same as Windows: `URLSession` from swift-corelibs-foundation, no QUIC. |
 
 ## Getting started
 
@@ -107,7 +120,8 @@ A thrown `ChannelError` reaches the caller with its text, `code` and `info`; any
 | `post(_:request:)` | A request handler. The closure takes nothing, the decoded body, or `Body<Input, Context, State>`; it returns a value or nothing. |
 | `stream(_:request:)` | A stream handler. The closure gets an `AsyncThrowingStream` continuation (and optionally the body as `Body<Input, Context, State>`) and yields values. |
 | `postOther(_:request:)`, `streamOther(_:request:)` | Handlers for every path a predicate accepts, checked after the exact paths. |
-| `events(_:prefix:)` | Subscriptions this side answers, as `Subscription(topic:body:)` values: the reply carries the topic and a snapshot. Publishing to them doesn't reach a client connection yet. |
+| `events(_:prefix:)` | Subscriptions this side answers, as `Subscription(topic:body:)` values: the reply carries the topic and a snapshot. What they publish goes to every connection whose peer subscribed to the topic. |
+| `onDisconnect(_:)` | Called with the state and sender when a connection made with `connect` closes after it opened (dropped, refused or stopped). |
 | `connect(_:options:)`, `connect(_:state:options:)` | Connects to a port on 127.0.0.1 or a `ws://`, `wss://` or `quic://` URL; returns a `ClientSender`. |
 
 ### Calls (`ClientSender`, any `Sender`)
@@ -149,15 +163,6 @@ client `.timeout`, `.disconnected`, `.refused` and `.decoding` (the reply didn't
   several servers ignores one server's replies to calls it sent another.
 - A text frame that isn't JSON closes the connection and reconnects. Binary frames are ignored.
 
-## Platform notes
-
-| Platform | Status |
-| --- | --- |
-| macOS 10.15+, iOS 13+ (iPadOS), tvOS 13+, watchOS 6+, visionOS 1+, Mac Catalyst 13+ | Supported (`Package.swift` platforms). WebSocket on `URLSession`. QUIC needs macOS 12, iOS 15, tvOS 15 or watchOS 8 (Network.framework); reconnect on network changes uses `Network`'s path monitor. |
-| Linux | Supported. `ws://` and `wss://` run on the package's own RFC 6455 client over a socket, since `URLSession`'s WebSocket task needs a libcurl built with WebSockets (Ubuntu 24.04's isn't). `wss://` uses OpenSSL (`libssl-dev`): the system's roots or `SSL_CERT_FILE`, host name checks, SNI, TLS 1.2+. No QUIC: a `quic://` address doesn't connect. |
-| Windows | Not tested. There is no socket client for it, so WebSocket goes through swift-corelibs-foundation's `URLSession`, which needs a libcurl with WebSockets. No QUIC. |
-| Android | Not tested. Same as Windows: `URLSession` from swift-corelibs-foundation, no QUIC. |
-
 ## Testing
 
 ```bash
@@ -178,3 +183,10 @@ swift test --filter UnitTests # the unit tests, no server needed
 
 The package offers no fakes to apps. `ConnectionInterface` is public, so a test can drive a `Channel` through its
 own connection and `receive(_:controller:)`, as `UnitTests` does with its `FakeConnection`.
+
+## Related
+
+- [Channel](https://github.com/v57/channel/blob/main/docs/README.md): the protocol and the TypeScript reference, with
+  every language side by side.
+- [HubServer](https://github.com/v57/HubServer)'s `ChannelServer`: the Swift server.
+- [HubService](https://github.com/v57/HubService/blob/main/docs/HubService.md): the Hub SDK built on this client.
