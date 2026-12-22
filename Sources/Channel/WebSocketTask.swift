@@ -15,6 +15,8 @@ import FoundationNetworking
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Android)
+import Android
 #endif
 
 /// What WebSocketClient needs from a connection: URLSessionWebSocketTask's API
@@ -30,13 +32,13 @@ protocol WebSocketTask: AnyObject, Sendable {
 
 extension URLSessionWebSocketTask: WebSocketTask {}
 
-#if canImport(Darwin) || canImport(Glibc)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Android)
 /// The WebSocket protocol (RFC 6455) over a TCP socket, for `ws://` addresses and, through TLSSocket (OpenSSL),
 /// `wss://`: a thread per connection connects, sends the upgrade request, checks the server's Sec-WebSocket-Accept,
 /// then reads frames.
 final class SocketWebSocketTask: WebSocketTask, @unchecked Sendable {
   /// Whether `url` needs this task instead of URLSession's: `ws://` off Apple platforms, and `wss://` where OpenSSL is
-  /// linked (Linux)
+  /// linked (Linux). Android's libcurl speaks WebSocket and knows the system's certificates: URLSession does its `wss://`
   static func isNeeded(for url: URL) -> Bool {
     #if canImport(Darwin)
     false
@@ -382,7 +384,7 @@ final class SocketWebSocketTask: WebSocketTask, @unchecked Sendable {
     #if canImport(COpenSSL)
     if let tls = lock.withLock({ tls }) { return try tls.write(data) }
     #endif
-    #if canImport(Glibc)
+    #if canImport(Glibc) || canImport(Android)
     let flags = Int32(MSG_NOSIGNAL)
     #else
     let flags: Int32 = 0
@@ -446,13 +448,21 @@ extension SocketWebSocketTask {
 private let c_socket = Glibc.socket
 private let c_connect = Glibc.connect
 private let c_send = Glibc.send
+#elseif canImport(Android)
+private func c_socket(_ family: Int32, _ type: Int32, _ proto: Int32) -> Int32 { socket(family, type, proto) }
+private func c_connect(_ socket: Int32, _ address: UnsafePointer<sockaddr>, _ length: socklen_t) -> Int32 {
+  connect(socket, address, length)
+}
+private func c_send(_ socket: Int32, _ bytes: UnsafeRawPointer, _ count: Int, _ flags: Int32) -> Int {
+  send(socket, bytes, count, flags)
+}
 #else
 private let c_socket = Darwin.socket
 private let c_connect = Darwin.connect
 private let c_send = Darwin.send
 #endif
 #else
-/// Off Apple platforms and Linux URLSession's task is the only one
+/// Off Apple platforms, Linux and Android URLSession's task is the only one
 final class SocketWebSocketTask: WebSocketTask, @unchecked Sendable {
   static func isNeeded(for url: URL) -> Bool { false }
   var onOpen: (@Sendable () -> Void)?
