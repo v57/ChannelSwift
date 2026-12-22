@@ -12,7 +12,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-#if canImport(Network)
+#if canImport(Darwin)
 import Network
 import Security
 import CryptoKit
@@ -83,7 +83,7 @@ struct QUICFailure: Error, CustomStringConvertible {
   init(_ description: String) { self.description = description }
 }
 
-#if canImport(Network)
+#if canImport(Darwin)
 /// Checks the server certificate: pinned by its SHA-256, or against `ca` or the system roots for the server name
 struct QUICTrust: Sendable {
   private let pin: Data?

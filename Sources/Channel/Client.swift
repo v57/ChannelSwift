@@ -9,7 +9,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-#if canImport(Network)
+#if canImport(Darwin)
 import Network
 #endif
 
@@ -346,7 +346,7 @@ public final class WebSocketClient: NSObject, URLSessionWebSocketDelegate, Conne
   
   /// Channel's QUIC transport for `quic://` addresses, where Network.framework has QUIC
   private func quicTask(_ request: URLRequest) -> any WebSocketTask {
-    #if canImport(Network)
+    #if canImport(Darwin)
     if #available(macOS 12, iOS 15, tvOS 15, watchOS 8, *) {
       let task = QUICTask(request: request, maximumMessageSize: maximumMessageSize, options: quic)
       task.onOpen = { [weak self, weak task] in
@@ -730,7 +730,7 @@ public final class WebSocketClient: NSObject, URLSessionWebSocketDelegate, Conne
   // MARK: Network changes
   
   private func startPathMonitor() {
-    #if canImport(Network)
+    #if canImport(Darwin)
     guard reconnectOnNetworkChange, pathMonitor == nil else { return }
     let monitor = NWPathMonitor()
     monitor.pathUpdateHandler = { [weak self] path in
@@ -745,7 +745,7 @@ public final class WebSocketClient: NSObject, URLSessionWebSocketDelegate, Conne
   }
   
   private func stopPathMonitor() {
-    #if canImport(Network)
+    #if canImport(Darwin)
     (pathMonitor as? NWPathMonitor)?.cancel()
     #endif
     pathMonitor = nil
@@ -893,7 +893,7 @@ struct PendingQueue {
 struct NetworkPath: Hashable, Sendable {
   var isSatisfied: Bool
   var interfaces: [String]
-  #if canImport(Network)
+  #if canImport(Darwin)
   init(_ path: NWPath) {
     isSatisfied = path.status == .satisfied
     interfaces = path.availableInterfaces.map(\.name)
