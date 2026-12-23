@@ -176,13 +176,15 @@ public struct ReceivedResponse: Decodable, @unchecked Sendable {
   var done: Bool?
   var error: String?
   let container: KeyedDecodingContainer<CodingKeys> /* @unchecked Sendable */
-  var anyBody: AnyBody { AnyBody(container: container) }
+  /// Held while decoding from `container`: the messages of one frame share it, see `FrameLock`
+  var lock = FrameLock()
+  var anyBody: AnyBody { AnyBody(container: container, lock: lock) }
   /// The message has a `body` key, `null` included
   var hasBody: Bool { container.contains(.body) }
   var channelError: ChannelError? {
     guard let error else { return nil }
-    let code = try? container.decodeIfPresent(ChannelError.Code.self, forKey: .code)
-    let info = container.contains(.info) ? AnyBody(container: container, key: .info) : nil
+    let code = lock.withLock { try? container.decodeIfPresent(ChannelError.Code.self, forKey: .code) }
+    let info = container.contains(.info) ? AnyBody(container: container, lock: lock, key: .info) : nil
     return ChannelError(text: error, code: code, info: info)
   }
   
@@ -465,7 +467,7 @@ public class Channel<State: Sendable>: @unchecked Sendable {
       let api: Function<State>? = self.postApi[path] ?? otherPostApi.first(where: { $0.path(path) })?.request
       do {
         guard let api else { throw ChannelError(text: "api not found", code: .notFound) }
-        let body = AnonymousBody(body: AnyBody(container: some.container), sender: controller.sender, state: controller.state)
+        let body = AnonymousBody(body: some.anyBody, sender: controller.sender, state: controller.state)
         let task = Task {
           do {
             let result = try await api(body, path)
@@ -781,7 +783,7 @@ public struct ChannelSender<State: Sendable>: Sender, ConnectionSender, @uncheck
             sub.removeTopic = connection.addTopic(topic: topic, event: event)
           }
           if response.hasBody {
-            event(AnyBody(container: response.container, isSnapshot: true))
+            event(AnyBody(container: response.container, lock: response.lock, isSnapshot: true))
           }
           // Only the first response returns a cancellable: releasing one cancels the subscription
           if sub.isWaiting {
@@ -792,7 +794,7 @@ public struct ChannelSender<State: Sendable>: Sender, ConnectionSender, @uncheck
         } else {
           sub.end(ch: ch, connection: connection)
           if response.hasBody {
-            event(AnyBody(container: response.container, isSnapshot: true))
+            event(AnyBody(container: response.container, lock: response.lock, isSnapshot: true))
           }
           if sub.isWaiting {
             sub.resume(returning: _AnyCancellable(subscription: sub) { })
@@ -1166,14 +1168,21 @@ public class Subscription<Input: Decodable, Output: Encodable & Sendable>: Subsc
 private struct CancellationRequest: Encodable {
   var cancel: Int
 }
+/// Held while a value is decoded from a frame's messages. JSONDecoder's containers share one stack of values per frame,
+/// and handlers decode their bodies in tasks of their own: two at once read each other's body or context.
+/// Recursive, so a type's `init(from:)` may decode another value of the same frame.
+typealias FrameLock = NSRecursiveLock
+
 public struct AnyBody: @unchecked Sendable {
   private let container: KeyedDecodingContainer<ReceivedResponse.CodingKeys>
+  private let lock: FrameLock
   private let key: ReceivedResponse.CodingKeys
   /// In a subscription handler: `true` for the subscription response body (the first one, and the fresh one after a
   /// reconnect), `false` for published events
   public let isSnapshot: Bool
-  init(container: KeyedDecodingContainer<ReceivedResponse.CodingKeys>, key: ReceivedResponse.CodingKeys = .body, isSnapshot: Bool = false) {
+  init(container: KeyedDecodingContainer<ReceivedResponse.CodingKeys>, lock: FrameLock, key: ReceivedResponse.CodingKeys = .body, isSnapshot: Bool = false) {
     self.container = container
+    self.lock = lock
     self.key = key
     self.isSnapshot = isSnapshot
   }
@@ -1183,18 +1192,22 @@ public struct AnyBody: @unchecked Sendable {
   }
   /// Same as `decode(_:)`, with the type inferred from the context
   public func body<Body: Decodable>() throws -> Body {
+    lock.lock()
+    defer { lock.unlock() }
     if let optional = Body.self as? any OptionalDecodable.Type {
-      try optional.decode(container, key: key) as! Body
+      return try optional.decode(container, key: key) as! Body
     } else {
-      try container.decode(Body.self, forKey: key)
+      return try container.decode(Body.self, forKey: key)
     }
   }
   /// Decodes the request's `context`. Use an optional type to accept `null` or a missing value.
   public func context<Context: Decodable>(_ type: Context.Type = Context.self) throws -> Context {
+    lock.lock()
+    defer { lock.unlock() }
     if let optional = Context.self as? any OptionalDecodable.Type {
-      try optional.decode(container, key: .context) as! Context
+      return try optional.decode(container, key: .context) as! Context
     } else {
-      try container.decode(Context.self, forKey: .context)
+      return try container.decode(Context.self, forKey: .context)
     }
   }
 }
@@ -1221,7 +1234,12 @@ public enum DecodableArray<Element: Decodable>: Decodable {
   public init(from decoder: any Decoder) throws {
     let container = try decoder.singleValueContainer()
     do {
-      self = try .many(container.decode([Element].self))
+      var elements = try container.decode([Element].self)
+      if var messages = elements as? [ReceivedResponse], messages.count > 1 {
+        for index in messages.indices { messages[index].lock = messages[0].lock }
+        elements = messages as! [Element]
+      }
+      self = .many(elements)
     } catch {
       self = try .one(container.decode(Element.self))
     }

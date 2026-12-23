@@ -171,6 +171,23 @@ struct UnitTests {
     #expect(h.connection.responses.first?.replacingOccurrences(of: #"\/"#, with: "/").contains(#""topic":"room/a""#) == true)
   }
 
+  @Test("requests of one frame read their own body and context when their handlers run at once")
+  func framesDecodeApart() async throws {
+    struct Caller: Codable, Sendable { var key: String }
+    let h = Harness()
+    let received = Received()
+    _ = h.channel.post("ctx") { (body: Body<[Int], Caller?, Void>) in
+      await received.set("\(body.body) \(body.context?.key ?? "none")")
+      return body.body
+    }
+    for round in 0..<20 {
+      let ids = (0..<50).map { round * 50 + $0 }
+      h.receive("[" + ids.map { #"{"id":\#($0),"path":"ctx","body":[\#($0),\#($0)],"context":{"key":"\#($0)"}}"# }.joined(separator: ",") + "]")
+    }
+    #expect(await waitUntil { received.values.count == 1000 })
+    #expect(Set(received.values) == Set((0..<1000).map { "[\($0), \($0)] \($0)" }))
+  }
+
   @Test("handlers read the request context, not the body")
   func requestContext() async throws {
     struct Caller: Codable, Sendable { var key: String }
