@@ -176,7 +176,7 @@ swift test --filter UnitTests # the unit tests, no server needed
 - `Tests.swift`: the older tests, against the TypeScript reference fixture on 2049. Start it in a checkout of
   [channel](https://github.com/v57/channel) with `bun tests/server.ts`.
 - `QUICTests`: start the reference fixture from `../channel` (a checkout next to this one) on 2053 and 2054, with a
-  certificate made by `/usr/bin/openssl` for the run. They run on macOS, and are skipped when `../channel` isn't there.
+  certificate made by `/usr/bin/openssl` for the run (`CHANNEL_QUIC_FIXTURE_PORT` moves both). They run on macOS, and are skipped when `../channel` isn't there.
 - `SocketWebSocketTests`: the Linux socket client; the `wss://` checks run only when `CHANNEL_WSS_URL`,
   `CHANNEL_WSS_MISMATCH_URL` and `CHANNEL_WS_BAD_ACCEPT_URL` point at `Tests/Fixture/ws-proxy.py` in front of a
   fixture (the file's header comment has the commands).
