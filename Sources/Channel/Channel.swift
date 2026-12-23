@@ -212,7 +212,7 @@ public struct ReceivedResponse: Decodable, @unchecked Sendable {
     }
   }
 }
-public struct ChannelError: Error, CustomStringConvertible, Codable, Sendable {
+public struct ChannelError: LocalizedError, CustomStringConvertible, Codable, Sendable {
   /// Error code: an application code (often HTTP-like numbers) or a library code like `timeout`
   public enum Code: Codable, Hashable, Sendable, CustomStringConvertible, ExpressibleByIntegerLiteral, ExpressibleByStringLiteral {
     case int(Int), string(String)
@@ -260,6 +260,8 @@ public struct ChannelError: Error, CustomStringConvertible, Codable, Sendable {
   public var info: AnyBody?
   public var localizedDescription: String { text }
   public var description: String { text }
+  /// Read through `Error`, an error's own words need this one
+  public var errorDescription: String? { text }
   public init(text: String) {
     self.text = text
   }
