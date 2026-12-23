@@ -19,9 +19,9 @@ private struct Echo: Codable, Sendable, Equatable { var list: [Int]; var text: S
 
 enum QUICFixture {
   /// The reference's certificate (100 years, no extended key usage)
-  static let referencePort = 2053
+  static let referencePort = Int(ProcessInfo.processInfo.environment["CHANNEL_QUIC_FIXTURE_PORT"] ?? "") ?? 2053
   /// The certificate made for this run
-  static let port = 2054
+  static let port = referencePort + 1
   @MainActor private static var started: Task<Void, Never>?
   private static let directory = FileManager.default.temporaryDirectory
     .appendingPathComponent("channel-quic-\(ProcessInfo.processInfo.processIdentifier)")
